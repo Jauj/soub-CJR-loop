@@ -1,12 +1,13 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, Plus, Save, Trash2, ArrowLeft, Bold, Italic, Underline, Image as ImageIcon, Eye, Edit3, Type, Calendar as CalendarIcon, Hash, FileDown } from 'lucide-react';
 import { Article, Indexation } from '../types';
-import { convertToDirectLink } from '../lib/utils';
 import { saveArticle, removeArticle } from '../services/articleService';
 import { auth } from '../firebase';
 import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
+import { markdownOptions } from '../markdown/config.js';
+import { creerComposantsMarkdown } from '../markdown/composants';
+import TagCombobox from './TagCombobox';
 import { toast } from 'sonner';
 
 // Limites imposées par isValidArticle() dans firestore.rules.
@@ -34,6 +35,27 @@ export default function AdminEditor({ articleToEdit, categories, articles = [], 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Aperçu : même rendu que le site, liens internes inertes.
+  const composantsApercu = useMemo(() => creerComposantsMarkdown({ articles }), [articles]);
+
+  // Termes d'index déjà utilisés (articles enregistrés), par catégorie, avec leur nombre d'articles.
+  const termesParCategorie = useMemo(() => {
+    const parCategorie = new Map<string, Map<string, number>>();
+    articles
+      .forEach((a) => {
+        const vusDansArticle = new Set<string>();
+        (a.indexations || []).forEach(({ categorie, terme }) => {
+          const t = terme?.trim();
+          if (!categorie || !t || vusDansArticle.has(`${categorie}\u0000${t}`)) return;
+          vusDansArticle.add(`${categorie}\u0000${t}`);
+          const termes = parCategorie.get(categorie) || new Map<string, number>();
+          termes.set(t, (termes.get(t) || 0) + 1);
+          parCategorie.set(categorie, termes);
+        });
+      });
+    return parCategorie;
+  }, [articles]);
 
   // Auto-generate dateAffichee if empty
   useEffect(() => {
@@ -71,6 +93,46 @@ export default function AdminEditor({ articleToEdit, categories, articles = [], 
     setTimeout(() => {
       textarea.focus();
       textarea.setSelectionRange(start + before.length, end + before.length);
+    }, 0);
+  };
+
+  /** Transforme la ligne du curseur en titre de niveau `niveau` (remplace un niveau existant). */
+  const insererTitre = (niveau: number) => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const text = textarea.value;
+    const curseur = textarea.selectionStart;
+    const debutLigne = text.lastIndexOf('\n', curseur - 1) + 1;
+    const finLigne = text.indexOf('\n', curseur) === -1 ? text.length : text.indexOf('\n', curseur);
+    const ligne = text.substring(debutLigne, finLigne).replace(/^#{1,6}\s*/, '');
+    const nouvelleLigne = `${'#'.repeat(niveau)} ${ligne}`;
+    setContenuComplet(text.substring(0, debutLigne) + nouvelleLigne + text.substring(finLigne));
+    setTimeout(() => {
+      textarea.focus();
+      const fin = debutLigne + nouvelleLigne.length;
+      textarea.setSelectionRange(fin, fin);
+    }, 0);
+  };
+
+  /**
+   * Insère l'appel `[^n]` après la sélection (n = prochain numéro libre) et sa
+   * définition `[^n]: ` en fin d'article ; le curseur est placé sur la définition.
+   */
+  const insererNote = () => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const text = textarea.value;
+    const numeros = [...text.matchAll(/\[\^(\d+)\]/g)].map((m) => Number(m[1]));
+    const n = (numeros.length ? Math.max(...numeros) : 0) + 1;
+    const position = textarea.selectionEnd;
+    const avecAppel = `${text.substring(0, position)}[^${n}]${text.substring(position)}`;
+    const separateur = avecAppel.trim() === '' ? '' : avecAppel.endsWith('\n\n') ? '' : avecAppel.endsWith('\n') ? '\n' : '\n\n';
+    const nouveauTexte = `${avecAppel}${separateur}[^${n}]: `;
+    setContenuComplet(nouveauTexte);
+    setTimeout(() => {
+      textarea.focus();
+      textarea.setSelectionRange(nouveauTexte.length, nouveauTexte.length);
+      textarea.scrollTop = textarea.scrollHeight;
     }, 0);
   };
 
@@ -348,12 +410,22 @@ export default function AdminEditor({ articleToEdit, categories, articles = [], 
                       <ImageIcon size={14} />
                     </button>
                     <div className="w-[1px] bg-black/10 mx-1"></div>
-                    <button 
-                      onClick={() => insertText('## ')}
+                    {[2, 3, 4].map((niveau) => (
+                      <button
+                        key={niveau}
+                        onClick={() => insererTitre(niveau)}
+                        className="px-2 text-[10px] font-bold hover:bg-white hover:shadow-sm transition-all rounded-sm"
+                        title={`Titre ${niveau} (${'#'.repeat(niveau)} en début de ligne ; jusqu'à ${'#'.repeat(6)})`}
+                      >
+                        H{niveau}
+                      </button>
+                    ))}
+                    <button
+                      onClick={insererNote}
                       className="px-2 text-[10px] font-bold hover:bg-white hover:shadow-sm transition-all rounded-sm"
-                      title="Titre 2"
+                      title="Note de bas de page : insère [^n] ici et sa définition « [^n]: » en fin d'article"
                     >
-                      H2
+                      [^1]
                     </button>
                     <button 
                       onClick={() => insertText('> ')}
@@ -394,7 +466,7 @@ export default function AdminEditor({ articleToEdit, categories, articles = [], 
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       key={i} 
-                      className="flex gap-2 items-center bg-black/[0.03] p-3 border border-black/5 group"
+                      className="relative focus-within:z-20 flex gap-2 items-start bg-black/[0.03] p-3 border border-black/5 group"
                     >
                       <select 
                         value={idx.categorie}
@@ -416,12 +488,14 @@ export default function AdminEditor({ articleToEdit, categories, articles = [], 
                           </>
                         )}
                       </select>
-                      <input 
-                        type="text" 
+                      <TagCombobox
                         value={idx.terme}
-                        onChange={(e) => handleUpdateIndex(i, 'terme', e.target.value)}
-                        className="flex-1 bg-white border border-black/10 p-2 text-xs font-bold outline-none focus:border-red-600"
-                        placeholder="Terme d'index..."
+                        onChange={(terme) => handleUpdateIndex(i, 'terme', terme)}
+                        suggestions={termesParCategorie.get(idx.categorie)}
+                        exclus={indexations
+                          .filter((autre, j) => j !== i && autre.categorie === idx.categorie)
+                          .map((autre) => autre.terme)}
+                        placeholder="Terme d'index (liste ou saisie libre)..."
                       />
                       <button 
                         onClick={() => handleRemoveIndex(i)}
@@ -461,40 +535,7 @@ export default function AdminEditor({ articleToEdit, categories, articles = [], 
               </div>
               
               <div className="prose prose-lg max-w-none text-lg leading-relaxed text-black/80 markdown-preview">
-                <ReactMarkdown 
-                  rehypePlugins={[rehypeRaw]}
-                  components={{
-                    h2: ({ ...props }) => <h2 className="text-3xl font-black uppercase tracking-tighter mt-12 mb-6 border-b-2 border-black/5 pb-2" {...props} />,
-                    h3: ({ ...props }) => <h3 className="text-xl font-bold uppercase tracking-tight mt-8 mb-4" {...props} />,
-                    blockquote: ({ ...props }) => (
-                      <blockquote 
-                        className="border-l-4 pl-6 py-4 my-8 italic font-serif text-xl bg-black/[0.02] relative border-[rgba(227,36,33,1)]"
-                        {...props} 
-                      />
-                    ),
-                    a: ({ href, children, ...props }: any) => {
-                      if (href?.startsWith('article:')) {
-                        const id = href.replace('article:', '');
-                        const article = articles.find(a => String(a.id) === id);
-                        return (
-                          <span className="font-bold text-red-600 underline cursor-help" title={article ? `Lien vers: ${article.titre}` : "Article non trouvé"}>
-                            {children}
-                          </span>
-                        );
-                      }
-                      return <a href={href} className="text-red-600 underline" {...props}>{children}</a>;
-                    },
-                    img: ({ src, alt, ...props }: any) => (
-                      <img 
-                        src={convertToDirectLink(src)} 
-                        alt={alt} 
-                        className="max-w-full h-auto my-12 border border-black/10 shadow-lg" 
-                        referrerPolicy="no-referrer"
-                        {...props} 
-                      />
-                    )
-                  }}
-                >
+                <ReactMarkdown {...markdownOptions} components={composantsApercu}>
                   {contenuComplet || '*Aucun contenu à afficher.*'}
                 </ReactMarkdown>
               </div>

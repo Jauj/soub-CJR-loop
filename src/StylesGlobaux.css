@@ -53,3 +53,84 @@
   margin-top: 2rem;
   margin-bottom: 1rem;
 }
+
+/* Listes (le reset de Tailwind retire puces et numéros) */
+.markdown-preview ul,
+.prose ul {
+  list-style: disc;
+  padding-left: 1.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.markdown-preview ol,
+.prose ol {
+  list-style: decimal;
+  padding-left: 1.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.markdown-preview li,
+.prose li {
+  margin-bottom: 0.5rem;
+}
+
+.markdown-preview li > p,
+.prose li > p {
+  margin-bottom: 0.5rem;
+}
+
+.markdown-preview ul.contains-task-list,
+.prose ul.contains-task-list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.markdown-preview del,
+.prose del {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.markdown-preview hr,
+.prose hr {
+  margin: 3rem 0;
+  border-top: 2px solid rgba(0,0,0,0.08);
+}
+
+/* Notes de bas de page (remark-gfm) */
+.markdown-preview sup,
+.prose sup {
+  font-size: 0.7em;
+  line-height: 0;
+  vertical-align: super;
+}
+
+.markdown-preview .notes-de-bas-de-page h2,
+.prose .notes-de-bas-de-page h2 {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.25em;
+  color: rgba(0,0,0,0.5);
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin: 0 0 1rem;
+}
+
+.markdown-preview .notes-de-bas-de-page ol,
+.prose .notes-de-bas-de-page ol {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: rgba(0,0,0,0.7);
+}
+
+.markdown-preview .notes-de-bas-de-page p,
+.prose .notes-de-bas-de-page p {
+  margin-bottom: 0.25rem;
+  text-align: left;
+}
+
+/* Note ou appel de note atteint par un clic : brève mise en évidence */
+.ancre-ciblee {
+  background-color: rgba(227, 36, 33, 0.12);
+  transition: background-color 0.3s;
+}
