@@ -8,8 +8,8 @@ import { BrowserRouter, Routes, Route, useNavigate, useParams, useLocation, Link
 import { motion, AnimatePresence } from 'motion/react';
 import { Menu, X, Instagram, Mail, ArrowLeft, LogIn, LogOut, Plus, Edit2, Settings, Hash, Bold, Italic, Image as ImageIcon, FileDown, Search } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
+import { markdownOptions } from './markdown/config.js';
+import { creerComposantsMarkdown } from './markdown/composants';
 import { Toaster, toast } from 'sonner';
 import { HelmetProvider, Helmet } from 'react-helmet-async';
 import { Article, LienRessource, Bulletin, Subscriber, Newsletter } from './types';
@@ -82,77 +82,6 @@ function GoogleAnalytics() {
 
   return null;
 }
-
-// --- CONFIGURATION DU RENDU MARKDOWN ---
-const MarkdownComponents = (naviguerVersPublications: (terme: string) => void, navigate: any, TOUS_LES_ARTICLES: Article[], currentArticle?: Article) => ({
-  h2: ({ ...props }) => <h2 className="text-3xl font-black uppercase tracking-tighter mt-12 mb-6 border-b-2 border-black/5 pb-2" {...props} />,
-  h3: ({ ...props }) => <h3 className="text-xl font-bold uppercase tracking-tight mt-8 mb-4" {...props} />,
-  blockquote: ({ ...props }) => (
-    <blockquote 
-      className="border-l-4 pl-6 py-4 my-8 italic font-serif text-xl bg-black/[0.02] relative border-[rgba(227,36,33,1)]"
-      {...props} 
-    />
-  ),
-  a: ({ href, children, ...props }: any) => {
-    if (href?.startsWith('meta:')) {
-      const terme = href.replace('meta:', '');
-      return (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            naviguerVersPublications(terme);
-          }}
-          className="font-bold border-b border-red-600 hover:bg-red-600 hover:text-white transition-all cursor-pointer"
-        >
-          {children}
-        </button>
-      );
-    }
-    
-    if (href?.startsWith('article:')) {
-      const id = href.replace('article:', '');
-      const article = TOUS_LES_ARTICLES.find(a => String(a.id) === id);
-      return (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            if (article) {
-              navigate(`/article/${article.slug || article.id}`);
-              window.scrollTo(0, 0);
-            }
-          }}
-          className="font-bold text-red-600 hover:underline cursor-pointer"
-        >
-          {children}
-        </button>
-      );
-    }
-
-    const isExternal = href?.startsWith('http');
-    return (
-      <a 
-        href={href} 
-        className="text-red-600 underline hover:no-underline transition-all" 
-        target={isExternal ? "_blank" : undefined}
-        rel={isExternal ? "noopener noreferrer" : undefined}
-        {...props}
-      >
-        {children}
-      </a>
-    );
-  },
-  img: ({ src, alt, style, width, ...props }: any) => (
-    <img 
-      src={convertToDirectLink(src)} 
-      alt={alt || (currentArticle ? `Illustration pour l'article ${currentArticle.titre}` : "Socialisme ou Barbarie Illustration")} 
-      style={style}
-      width={width}
-      className="max-w-full h-auto my-12 border border-black/10 shadow-lg" 
-      referrerPolicy="no-referrer"
-      {...props} 
-    />
-  )
-});
 
 // --- COMPOSANT APERÇU ARTICLE ---
 const ArticlePreview = ({ article, onNavigate, color }: { article: Article, onNavigate: (slug: string) => void, color: string }) => (
@@ -470,8 +399,16 @@ function MainApp() {
   }, [articlesApi, categories]);
 
   // Configuration du rendu Markdown (Comment transformer le texte en HTML)
-  const markdownConfig = useMemo(() => 
-    MarkdownComponents(naviguerVersPublications, navigate, TOUS_LES_ARTICLES, articleSelectionne || undefined), 
+  const markdownConfig = useMemo(() =>
+    creerComposantsMarkdown({
+      articles: TOUS_LES_ARTICLES,
+      onTerme: naviguerVersPublications,
+      onArticle: (article) => {
+        navigate(`/article/${article.slug || article.id}`);
+        window.scrollTo(0, 0);
+      },
+      altImage: articleSelectionne ? `Illustration pour l'article ${articleSelectionne.titre}` : undefined,
+    }),
     [TOUS_LES_ARTICLES, navigate, articleSelectionne]
   );
 
@@ -786,10 +723,7 @@ function MainApp() {
 
                 <div className="prose prose-lg max-w-none">
                   <div className="text-lg leading-relaxed text-black/80">
-                    <ReactMarkdown 
-                      components={markdownConfig} 
-                      rehypePlugins={[rehypeRaw, rehypeSanitize]}
-                    >
+                    <ReactMarkdown {...markdownOptions} components={markdownConfig}>
                       {articleSelectionne.contenuComplet}
                     </ReactMarkdown>
                   </div>
@@ -1033,10 +967,7 @@ function MainApp() {
                 <section className="w-full">
                   <h1 className="text-4xl font-black uppercase tracking-tighter mb-8">Qui sommes nous ?</h1>
                   <div className="prose prose-lg max-w-none text-black/80">
-                    <ReactMarkdown 
-                      components={markdownConfig} 
-                      rehypePlugins={[rehypeRaw, rehypeSanitize]}
-                    >
+                    <ReactMarkdown {...markdownOptions} components={markdownConfig}>
                       {apropos || "Contenu en cours de rédaction..."}
                     </ReactMarkdown>
                   </div>

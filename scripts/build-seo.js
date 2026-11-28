@@ -15,8 +15,7 @@ import path from 'path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
+import { markdownOptions } from '../src/markdown/config.js';
 import {
   BASE_URL, SITE_NAME, PAGES, canonicalUrl, articleSlug, articleSeo, pageSeo,
 } from '../src/seo/shared.js';
@@ -46,9 +45,25 @@ function loadBareShell() {
 
 // --- Contenu pré-rendu du <body> ---
 
+/** Articles par id, pour transformer les liens internes `article:<id>` en vraies URL. */
+const articlesParId = new Map();
+
+/**
+ * Liens internes : `article:<id>` -> /article/<slug> ; `meta:<terme>` n'a pas
+ * d'URL propre (filtre côté React), le lien est donc retiré (texte conservé).
+ */
+const urlStatique = (url) => {
+  if (url.startsWith('article:')) {
+    const article = articlesParId.get(decodeURIComponent(url.slice('article:'.length)));
+    return article ? articlePath(article) : null;
+  }
+  if (url.startsWith('meta:')) return null;
+  return markdownOptions.urlTransform(url);
+};
+
 /** Markdown -> HTML avec les mêmes plugins (et la même sanitisation) que le site. */
 const markdownToHtml = (markdown) => renderToStaticMarkup(
-  createElement(ReactMarkdown, { rehypePlugins: [rehypeRaw, rehypeSanitize] }, String(markdown ?? '')),
+  createElement(ReactMarkdown, { ...markdownOptions, urlTransform: urlStatique }, String(markdown ?? '')),
 );
 
 const articlePath = (article) => `/article/${articleSlug(article)}`;
@@ -204,6 +219,7 @@ async function buildSEO() {
   const articles = await fetchArticles();
   articles.sort((a, b) => String(b.date).localeCompare(String(a.date)));
   console.log(`📚 ${articles.length} article(s) récupéré(s)`);
+  articles.forEach((article) => articlesParId.set(String(article.id), article));
 
   // Shell neutre (sans canonique) servi par firebase.json pour /admin et les
   // articles publiés depuis le dernier build ; React pose ensuite les balises.
